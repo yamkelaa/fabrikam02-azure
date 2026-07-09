@@ -1,23 +1,22 @@
-trigger: 
-  branches: 
-    include: 
-      -main 
-
-paths: 
-  include:
-    -azure.yaml
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - azure.yaml
 
 pr: none
 
-pool: 
+pool:
   vmImage: 'ubuntu-latest'
 
-variables: 
-  resourceGroupName : 'rg-fab-day03'
+variables:
+  resourceGroupName: 'rg-fab-day03'
   location: 'westeurope'
-  templateFile : 'main.bicep'
+  templateFile: 'main.bicep'
   webAppName: 'app-fabrik-day03'
-  azureServiceConnection : 'fabrikam-day-03'
+  azureServiceConnection: 'fabrikam-day-03'
 
 stages:
   - stage: Validate
@@ -34,7 +33,7 @@ stages:
               scriptLocation: inlineScript
               inlineScript: |
                 az bicep build --file $(templateFile)
- 
+
           - task: AzureCLI@2
             displayName: 'What-if deployment preview'
             inputs:
@@ -46,7 +45,7 @@ stages:
                   --resource-group $(resourceGroupName) \
                   --template-file $(templateFile) \
                   --parameters webAppName=$(webAppName)
- 
+
   - stage: Deploy
     displayName: 'Deploy to rg-fab-day01'
     dependsOn: Validate
@@ -71,7 +70,7 @@ stages:
                       az group create \
                         --name $(resourceGroupName) \
                         --location $(location)
- 
+
                 - task: AzureCLI@2
                   displayName: 'Deploy Bicep template'
                   inputs:
@@ -83,4 +82,3 @@ stages:
                         --resource-group $(resourceGroupName) \
                         --template-file $(templateFile) \
                         --parameters webAppName=$(webAppName)
- 
