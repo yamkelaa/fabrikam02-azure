@@ -1,0 +1,86 @@
+trigger: 
+  branches: 
+    include: 
+      -main 
+
+paths: 
+  include:
+    -azure.yaml
+
+pr: none
+
+pool: 
+  vmImage: 'ubuntu-latest'
+
+variables: 
+  resourceGroupName : 'rg-fab-day03'
+  location: 'westeurope'
+  templateFile : 'main.bicep'
+  webAppName: 'app-fabrik-day03'
+  azureServiceConnection : 'fabrikam-day-03'
+
+stages:
+  - stage: Validate
+    displayName: 'Validate Bicep'
+    jobs:
+      - job: LintAndBuild
+        displayName: 'Lint and build ARM template'
+        steps:
+          - task: AzureCLI@2
+            displayName: 'Bicep build (syntax check)'
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az bicep build --file $(templateFile)
+ 
+          - task: AzureCLI@2
+            displayName: 'What-if deployment preview'
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az deployment group what-if \
+                  --resource-group $(resourceGroupName) \
+                  --template-file $(templateFile) \
+                  --parameters webAppName=$(webAppName)
+ 
+  - stage: Deploy
+    displayName: 'Deploy to rg-fab-day01'
+    dependsOn: Validate
+    condition: succeeded()
+    jobs:
+      - deployment: DeployBicep
+        displayName: 'Deploy App Service Plan + Web App'
+        environment: 'day01'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureCLI@2
+                  displayName: 'Ensure resource group exists'
+                  inputs:
+                    azureSubscription: $(azureServiceConnection)
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      az group create \
+                        --name $(resourceGroupName) \
+                        --location $(location)
+ 
+                - task: AzureCLI@2
+                  displayName: 'Deploy Bicep template'
+                  inputs:
+                    azureSubscription: $(azureServiceConnection)
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      az deployment group create \
+                        --resource-group $(resourceGroupName) \
+                        --template-file $(templateFile) \
+                        --parameters webAppName=$(webAppName)
+ 
