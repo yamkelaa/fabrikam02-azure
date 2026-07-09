@@ -5,6 +5,7 @@ trigger:
   paths:
     include:
       - azure.yaml
+      - main.bicep
 
 pr: none
 
@@ -14,7 +15,6 @@ pool:
 variables:
   resourceGroupName: 'rg-fab-day03'
   location: 'westeurope'
-  templateFile: 'main.bicep'
   webAppName: 'app-fabrik-day03'
   azureServiceConnection: 'fabrikam-day-03'
 
@@ -25,14 +25,58 @@ stages:
       - job: LintAndBuild
         displayName: 'Lint and build ARM template'
         steps:
+          - checkout: self
+            displayName: 'Checkout repository'
+            clean: true
+            
+          # This is the critical debug step
+          - script: |
+              echo "=== DEBUGGING FILE LOCATION ==="
+              echo "Current working directory: $(pwd)"
+              echo "Build.SourcesDirectory: $(Build.SourcesDirectory)"
+              echo ""
+              echo "=== LIST ALL FILES ==="
+              ls -la
+              echo ""
+              echo "=== SEARCH FOR main.bicep ==="
+              find . -name "main.bicep"
+              echo ""
+              echo "=== CHECK FILE EXISTS ==="
+              if [ -f "main.bicep" ]; then
+                echo "✅ main.bicep exists in current directory"
+                echo "File content (first 3 lines):"
+                head -3 main.bicep
+              else
+                echo "❌ main.bicep does NOT exist in current directory"
+                echo "Trying Build.SourcesDirectory:"
+                if [ -f "$(Build.SourcesDirectory)/main.bicep" ]; then
+                  echo "✅ Found in Build.SourcesDirectory"
+                else
+                  echo "❌ Not found anywhere!"
+                fi
+              fi
+            displayName: 'Debug - Find bicep file'
+
           - task: AzureCLI@2
-            displayName: 'Bicep build (syntax check)'
+            displayName: 'Bicep build'
             inputs:
               azureSubscription: $(azureServiceConnection)
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
-                az bicep build --file $(templateFile)
+                echo "=== RUNNING BICEP BUILD ==="
+                echo "Current directory: $(pwd)"
+                echo "Files in current directory:"
+                ls -la
+                
+                # Try with explicit path
+                if [ -f "main.bicep" ]; then
+                  echo "Found main.bicep, building..."
+                  az bicep build --file main.bicep
+                else
+                  echo "ERROR: main.bicep not found in $(pwd)"
+                  exit 1
+                fi
 
           - task: AzureCLI@2
             displayName: 'What-if deployment preview'
@@ -43,23 +87,39 @@ stages:
               inlineScript: |
                 az deployment group what-if \
                   --resource-group $(resourceGroupName) \
-                  --template-file $(templateFile) \
+                  --template-file main.bicep \
                   --parameters webAppName=$(webAppName)
 
   - stage: Deploy
-    displayName: 'Deploy to rg-fab-day01'
+    displayName: 'Deploy to rg-fab-day03'
     dependsOn: Validate
     condition: succeeded()
     jobs:
       - deployment: DeployBicep
         displayName: 'Deploy App Service Plan + Web App'
-        environment: 'day01'
+        environment: 'day03'
         pool:
           vmImage: 'ubuntu-latest'
         strategy:
           runOnce:
             deploy:
               steps:
+                - checkout: self
+                  displayName: 'Checkout repository'
+                  clean: true
+                  
+                - script: |
+                    echo "=== DEPLOY STAGE ==="
+                    echo "Current directory: $(pwd)"
+                    ls -la
+                    if [ -f "main.bicep" ]; then
+                      echo "✅ main.bicep found"
+                    else
+                      echo "❌ main.bicep NOT found"
+                      exit 1
+                    fi
+                  displayName: 'Verify bicep file before deployment'
+
                 - task: AzureCLI@2
                   displayName: 'Ensure resource group exists'
                   inputs:
@@ -78,7 +138,8 @@ stages:
                     scriptType: bash
                     scriptLocation: inlineScript
                     inlineScript: |
+                      echo "Deploying from: $(pwd)"
                       az deployment group create \
                         --resource-group $(resourceGroupName) \
-                        --template-file $(templateFile) \
+                        --template-file main.bicep \
                         --parameters webAppName=$(webAppName)
